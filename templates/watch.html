@@ -725,14 +725,15 @@
             const stillActive = (sq.sessionId && activeSessions[sq.sessionId]) ||
                                 (sq.key && activeSessions[sq.key]) ||
                                 allowedIps[sq.ip];
-            if (!stillActive) {
+            iif (!stillActive) {
               const outAngle = Math.atan2(sq.y - hb.y, sq.x - hb.x);
               sq.orbitAngle = outAngle;
               sq.vx = Math.cos(outAngle) * 4.5;
               sq.vy = Math.sin(outAngle) * 4.5;
               sq.color = '#64748b';
-              sq.badge = 'SESSION ENDED';
+              sq.badge = 'IDLE (2H+)';
               sq.badgeColor = '#64748b';
+              sq.detail = 'No ping in 2h (still logged in)';
               sq.state = 'REJECTED_OUT';
             }
           } else if (sq.state === 'STORM' && !validKeys.has(sq.ip) && !validKeys.has(sq.key)) {
@@ -862,6 +863,30 @@
               handleLiveEvent(ev);
             }
           }
+
+          for (const [sessId, info] of Object.entries(activeSessions)) {
+            const sq = claimOrGetSquare(sessId, info.ip || 'Session', false);
+            sq.sessionId = sessId;
+            sq.time = info.last_seen || info.time || sq.time;
+            if (sq.state === 'STORM' || sq.state === 'REJECTED_OUT') {
+              const edge = getHomeBaseEdgeTarget(sq);
+              sq.isPastReplay = false;
+              sq.targetX = edge.x;
+              sq.targetY = edge.y;
+              sq.targetSide = edge.side;
+              sq.targetGatePos = edge.gatePos;
+              sq.afterFlight = 'ALLOW_IN';
+              sq.color = '#00ff88';
+              sq.badge = 'ACTIVE SESSION (LIVE)';
+              sq.badgeColor = '#00ff88';
+              sq.location = info.location || sq.location;
+              sq.device = info.device_info || sq.device;
+              sq.route = info.last_uri || '/auth';
+              sq.detail = `Session ${sessId.slice(0, 8)}...`;
+              sq.state = 'FLYING_IN';
+            }
+          }
+
           ensureAmbientFloor();
         }
       } catch (err) {
