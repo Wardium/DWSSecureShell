@@ -48,6 +48,7 @@ DATA_RETENTION_DAYS = 4
 MAX_EVENTS = 120
 MAX_FAILED_HISTORY = 250
 TIME_FMT = "%Y-%m-%d %H:%M:%S"
+WATCH_IDLE_HOURS = 2
 
 TRUSTED_IPS = [
     "127.0.0.1",
@@ -160,6 +161,18 @@ def parse_timestamp(ts_str):
 def is_within_retention(ts_str, cutoff):
     dt = parse_timestamp(ts_str)
     return dt is not None and dt >= cutoff
+
+def get_recently_active_sessions(data, idle_hours=WATCH_IDLE_HOURS):
+    """Returns only active sessions that have pinged within idle_hours (watcher display only)."""
+    cutoff = datetime.now() - timedelta(hours=idle_hours)
+    recent = {}
+    for sid, sess in data.get('active_sessions', {}).items():
+        if not isinstance(sess, dict):
+            continue
+        last_activity = sess.get('last_seen') or sess.get('time')
+        if is_within_retention(last_activity, cutoff):
+            recent[sid] = sess
+    return recent
 
 
 def record_event(data, event_type, ip, route, status_code, detail="", location=None, user_agent=None, origin=None, session_id=None):
@@ -543,7 +556,7 @@ def api_telemetry():
         "server_time": datetime.now().strftime(TIME_FMT),
         "retention_days": DATA_RETENTION_DAYS,
         "last_event_id": data.get('last_event_id', 0),
-        "active_sessions": data.get('active_sessions', {}),
+        "active_sessions": get_recently_active_sessions(data),
         "allowed_ips": data.get('allowed_ips', {}),
         "banned_ips": data.get('banned_ips', {}),
         "attempts": data.get('attempts', {}),
@@ -591,6 +604,12 @@ def auth():
     data = load_data()
 
     if ip in TRUSTED_IPS or ip.startswith(('172.', '10.', '192.168.')):
+        session_id = request.cookies.get('dws_auth')
+        updated = False
+        if session_id and session_id in data['active_sessions']:
+            data['active_sessions'][session_id]['last_seen'] = datetime.now().strftime(TIME_FMT)
+            data['active_sessions'][session_id]['last_uri'] = target_url
+            updated = True
         if should_emit_pass_event(data, ip, cooldown_sec=6):
             record_event(
                 data,
@@ -601,6 +620,8 @@ def auth():
                 detail=f"Trusted LAN -> {target_url}",
                 location="📍 Local Network"
             )
+            updated = True
+        if updated:
             save_data(data)
         return "OK", 200
 
@@ -681,9 +702,11 @@ def login():
             else:
                 location_str = "📍 " + get_ip_location(ip, data)
 
+            now_str = datetime.now().strftime(TIME_FMT)
             data['active_sessions'][new_session_id] = {
                 "ip": ip,
-                "time": datetime.now().strftime(TIME_FMT),
+                "time": now_str,
+                "last_seen": now_str,
                 "location": location_str,
                 "device_info": short_ua
             }
@@ -899,9 +922,11 @@ def api_login():
         else:
             location_str = "📍 " + get_ip_location(ip, data)
 
+        now_str = datetime.now().strftime(TIME_FMT)
         data['active_sessions'][new_session_id] = {
             "ip": ip,
-            "time": datetime.now().strftime(TIME_FMT),
+            "time": now_str,
+            "last_seen": now_str,
             "location": location_str,
             "device_info": user_agent[:40] + "..." if len(user_agent) > 40 else user_agent
         }
@@ -983,6 +1008,8 @@ def api_status():
     data = load_data()
 
     if is_valid:
+        if session_token in data.get('active_sessions', {}):
+            data['active_sessions'][session_token]['last_seen'] = datetime.now().strftime(TIME_FMT)
         if should_emit_pass_event(data, ip, cooldown_sec=4):
             record_event(
                 data,
@@ -994,7 +1021,8 @@ def api_status():
                 origin=origin,
                 session_id=session_token
             )
-            save_data(data)
+        save_data(data)
+        
     else:
         record_event(
             data,
