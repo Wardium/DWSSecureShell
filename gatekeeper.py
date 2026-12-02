@@ -618,7 +618,8 @@ def auth():
                 route="/auth",
                 status_code=200,
                 detail=f"Trusted LAN -> {target_url}",
-                location="📍 Local Network"
+                location="📍 Local Network",
+                session_id=session_id if (session_id and session_id in data['active_sessions']) else None
             )
             updated = True
         if updated:
