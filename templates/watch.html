@@ -725,7 +725,7 @@
             const stillActive = (sq.sessionId && activeSessions[sq.sessionId]) ||
                                 (sq.key && activeSessions[sq.key]) ||
                                 allowedIps[sq.ip];
-            iif (!stillActive) {
+            if (!stillActive) {
               const outAngle = Math.atan2(sq.y - hb.y, sq.x - hb.x);
               sq.orbitAngle = outAngle;
               sq.vx = Math.cos(outAngle) * 4.5;
